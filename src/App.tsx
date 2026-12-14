@@ -11,49 +11,67 @@ import {
   Layers, 
   Settings, 
   Command,
-  ChevronRight,
   Activity,
   Box,
-  MessageSquare,
   Sparkles
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
-import { processCommand } from "./services/aiService";
+import { ResidentAvatar } from "./components/ResidentAvatar";
+import { ResidentSwitcher } from "./components/ResidentSwitcher";
+import { cn } from "./lib/cn";
+import { processCommand, type AiProvider } from "./services/aiService";
+import { getResident, RESIDENTS, residentHostLabel, type ResidentId } from "./services/residents";
 import ReactMarkdown from "react-markdown";
-
-function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
 
 interface Message {
   role: "user" | "nexus";
   content: string;
   timestamp: string;
+  speaker?: string;
+  accent?: string;
+}
+
+function readProvider(): AiProvider {
+  const stored = localStorage.getItem("nexus_ai_provider");
+  if (stored === "local" || stored === "gemini" || stored === "minimax") return stored;
+  return "local";
+}
+
+function readResident(): ResidentId {
+  const stored = localStorage.getItem("nexus_resident");
+  if (stored === "queen" || stored === "jamie" || stored === "chimera") return stored;
+  return "queen";
 }
 
 export default function App() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
+  const [messages, setMessages] = useState<Message[]>(() => {
+    const queen = getResident("queen");
+    return [{
       role: "nexus",
-      content: "System Initialized. Nexus AI Command Center online. Neural protocols established. How can I assist your operations today?",
+      content: `Sovereign link online. ${queen.name} is standing by at ${queen.baseUrl}. Choose a resident and the channel retargets.`,
       timestamp: new Date().toLocaleTimeString(),
-    }
-  ]);
+      speaker: queen.name,
+      accent: queen.accent,
+    }];
+  });
   const [input, setInput] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeModule, setActiveModule] = useState("terminal");
-  const [aiProvider, setAiProvider] = useState<"gemini" | "minimax">(() => localStorage.getItem("nexus_ai_provider") as any || "gemini");
+  const [aiProvider, setAiProvider] = useState<AiProvider>(readProvider);
+  const [residentId, setResidentId] = useState<ResidentId>(readResident);
   const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem("nexus_gemini_key") || localStorage.getItem("nexus_api_key") || "");
   const [minimaxApiKey, setMinimaxApiKey] = useState(() => localStorage.getItem("nexus_minimax_key") || "");
+  const [localApiKey, setLocalApiKey] = useState(() => localStorage.getItem("nexus_local_key") ?? import.meta.env.VITE_LOCAL_API_KEY ?? "");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const resident = getResident(residentId);
 
   useEffect(() => {
     localStorage.setItem("nexus_ai_provider", aiProvider);
+    localStorage.setItem("nexus_resident", residentId);
     localStorage.setItem("nexus_gemini_key", geminiApiKey);
     localStorage.setItem("nexus_minimax_key", minimaxApiKey);
-  }, [aiProvider, geminiApiKey, minimaxApiKey]);
+    localStorage.setItem("nexus_local_key", localApiKey);
+  }, [aiProvider, residentId, geminiApiKey, minimaxApiKey, localApiKey]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -75,16 +93,27 @@ export default function App() {
     setInput("");
     setIsProcessing(true);
 
+    const speaker = aiProvider === "local" ? resident.name : aiProvider === "gemini" ? "Gemini" : "MiniMax";
+    const accent = aiProvider === "local" ? resident.accent : undefined;
+
     try {
-      const response = await processCommand(input, {
+      const response = await processCommand(input, aiProvider === "local" ? {
+        provider: "local",
+        apiKey: localApiKey,
+        model: resident.model,
+        baseUrl: resident.baseUrl,
+        residentName: resident.name,
+      } : {
         provider: aiProvider,
         apiKey: aiProvider === "gemini" ? geminiApiKey : minimaxApiKey,
-        model: aiProvider === "minimax" ? "minimax-m2.7" : "gemini-2.0-flash"
+        model: aiProvider === "minimax" ? "minimax-m2.7" : "gemini-2.0-flash",
       });
       const nexusMessage: Message = {
         role: "nexus",
         content: response,
         timestamp: new Date().toLocaleTimeString(),
+        speaker,
+        accent,
       };
       setMessages(prev => [...prev, nexusMessage]);
     } catch (error) {
@@ -119,9 +148,13 @@ export default function App() {
             <span className="text-[10px] font-bold text-nexus-muted tracking-widest">SYSTEM ONLINE</span>
           </div>
           <div className="h-8 w-[1px] bg-nexus-border"></div>
-          <div className="text-right leading-none hidden md:block">
-            <div className="text-[10px] text-nexus-muted uppercase tracking-widest">Latency</div>
-            <div className="text-sm font-mono text-nexus-accent font-bold tracking-tighter">18ms</div>
+          <div className="text-right leading-none hidden lg:block">
+            <div className="text-[10px] text-nexus-muted uppercase tracking-widest">
+              {aiProvider === "local" ? resident.name : aiProvider}
+            </div>
+            <div className="text-sm font-mono text-nexus-accent font-bold tracking-tighter">
+              {aiProvider === "local" ? residentHostLabel(resident.baseUrl) : "CLOUD"}
+            </div>
           </div>
           <button className="px-4 py-2 bg-nexus-accent hover:bg-nexus-accent-hover text-white rounded-md text-xs font-bold shadow-lg shadow-nexus-accent/20 transition-all uppercase tracking-wider">
             NEW DEPLOYMENT
@@ -157,14 +190,32 @@ export default function App() {
           <div className="p-4 border-t border-nexus-border space-y-4">
             <div className="bg-nexus-bg/50 p-3 rounded-lg border border-nexus-border">
                <div className="text-[10px] text-nexus-muted mb-2 uppercase font-bold tracking-widest">Active Fleet</div>
-               <div className="space-y-2">
-                 <div className="flex items-center justify-between text-xs">
-                    <span className="text-white font-medium">Orion-Alpha</span>
-                    <span className="text-[9px] text-nexus-success uppercase font-bold">Running</span>
-                 </div>
-                 <div className="w-full bg-nexus-border h-1 rounded-full overflow-hidden">
-                   <div className="bg-nexus-accent h-full w-2/3"></div>
-                 </div>
+               <div className="space-y-1">
+                 {RESIDENTS.map((member) => {
+                   const linked = member.id === residentId;
+                   return (
+                     <button
+                       key={member.id}
+                       type="button"
+                       onClick={() => setResidentId(member.id)}
+                       className={cn(
+                         "w-full flex items-center justify-between text-xs rounded-md px-1.5 py-1 transition-colors",
+                         linked ? "bg-white/5" : "hover:bg-white/5"
+                       )}
+                     >
+                       <span className="flex items-center gap-2 min-w-0">
+                         <span
+                           className="w-1.5 h-1.5 rounded-full shrink-0"
+                           style={{ backgroundColor: member.accent, boxShadow: linked ? `0 0 8px ${member.accent}` : undefined }}
+                         />
+                         <span className={cn("truncate", linked ? "text-white font-medium" : "text-nexus-muted")}>{member.name}</span>
+                       </span>
+                       <span className={cn("text-[9px] uppercase font-bold", linked ? "text-nexus-success" : "text-nexus-muted")}>
+                         {linked ? "Linked" : "Standby"}
+                       </span>
+                     </button>
+                   );
+                 })}
                </div>
             </div>
             <button 
@@ -181,17 +232,22 @@ export default function App() {
         </aside>
 
         {/* Console / Workspace Area */}
-        <main className="flex-1 relative flex flex-col overflow-hidden p-6 gap-6 bg-[radial-gradient(circle_at_50%_0%,rgba(99,102,241,0.05),transparent_70%)]">
+        <main className="flex-1 min-w-0 relative flex flex-col overflow-hidden p-6 gap-6 bg-[radial-gradient(circle_at_50%_0%,rgba(99,102,241,0.05),transparent_70%)]">
           {activeModule === "terminal" ? (
             <div className="flex-1 flex flex-col w-full border border-nexus-border bg-slate-950/40 rounded-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)] backdrop-blur-sm">
-              <div className="h-10 border-b border-nexus-border bg-nexus-surface/80 flex items-center px-4 justify-between">
-                <div className="flex items-center gap-3">
-                   <div className="w-6 h-6 rounded-full bg-nexus-border flex items-center justify-center border border-white/5">
+              <div className="min-h-10 border-b border-nexus-border bg-nexus-surface/80 flex flex-wrap items-center gap-2 px-4 py-2 justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                   <div className="w-6 h-6 rounded-full bg-nexus-border flex items-center justify-center border border-white/5 shrink-0">
                       <Terminal className="w-3 h-3 text-nexus-accent" />
                    </div>
-                   <div className="text-[10px] font-mono text-nexus-muted uppercase tracking-widest">Execution Stream • Phase 02</div>
+                   <div className="text-[10px] font-mono text-nexus-muted uppercase tracking-widest truncate">
+                     {aiProvider === "local"
+                       ? `Execution Stream • ${resident.name} • ${residentHostLabel(resident.baseUrl)}`
+                       : `Execution Stream • ${aiProvider} override`}
+                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
+                  <ResidentSwitcher value={residentId} onChange={setResidentId} />
                   <div className="px-2 py-0.5 rounded bg-nexus-accent/10 border border-nexus-accent/20 text-[9px] text-nexus-accent font-bold">PROD</div>
                 </div>
               </div>
@@ -218,7 +274,7 @@ export default function App() {
                           ? "bg-nexus-accent border-nexus-accent shadow-lg shadow-nexus-accent/20" 
                           : "bg-nexus-surface border-nexus-border"
                       )}>
-                        {m.role === "user" ? <span className="text-white text-xs font-bold">USER</span> : <Cpu className="w-5 h-5 text-nexus-accent" />}
+                        {m.role === "user" ? <span className="text-white text-xs font-bold">USER</span> : <Cpu className="w-5 h-5" style={{ color: m.accent || "#6366f1" }} />}
                       </div>
 
                       <div className={cn(
@@ -230,7 +286,7 @@ export default function App() {
                              "text-[10px] font-bold uppercase tracking-widest",
                              m.role === "nexus" ? "text-nexus-accent" : "text-nexus-muted"
                            )}>
-                             {m.role === "nexus" ? "REASON:" : "INPUT:"}
+                             {m.role === "nexus" ? (m.speaker || "NEXUS") : "INPUT:"}
                            </span>
                            <span className="text-slate-600 font-mono text-[9px]">{m.timestamp}</span>
                         </div>
@@ -261,7 +317,7 @@ export default function App() {
                          <div className="w-2 h-2 rounded-full bg-nexus-accent" />
                       </div>
                       <div className="mt-3">
-                         <span className="text-nexus-accent animate-pulse text-[10px] font-mono tracking-widest">_ PROCESSING BATCH...</span>
+                         <span className="text-nexus-accent animate-pulse text-[10px] font-mono tracking-widest">_ {aiProvider === "local" ? resident.name.toUpperCase() : "NEXUS"} CHANNEL...</span>
                       </div>
                     </motion.div>
                   )}
@@ -303,21 +359,62 @@ export default function App() {
                  <div className="space-y-4">
                     <label className="text-[10px] font-bold text-nexus-muted uppercase tracking-widest block">AI Provider</label>
                     <div className="flex gap-2 p-1 bg-slate-950 border border-nexus-border rounded-lg">
-                       {(["gemini", "minimax"] as const).map((p) => (
+                       {([
+                         { id: "local", label: "Local" },
+                         { id: "gemini", label: "Gemini" },
+                         { id: "minimax", label: "MiniMax" },
+                       ] as const).map((provider) => (
                          <button
-                           key={p}
-                           onClick={() => setAiProvider(p)}
+                           key={provider.id}
+                           onClick={() => setAiProvider(provider.id)}
                            className={cn(
                              "flex-1 py-2 text-[11px] font-bold uppercase tracking-wider rounded transition-all",
-                             aiProvider === p ? "bg-nexus-accent text-white shadow-lg shadow-nexus-accent/20" : "text-nexus-muted hover:text-white"
+                             aiProvider === provider.id ? "bg-nexus-accent text-white shadow-lg shadow-nexus-accent/20" : "text-nexus-muted hover:text-white"
                            )}
                          >
-                           {p}
+                           {provider.label}
                          </button>
                        ))}
                     </div>
+                    <p className="text-[10px] text-nexus-muted leading-relaxed">
+                      {aiProvider === "local"
+                        ? "Local is the default. Chat posts to the selected resident. No Google key is required."
+                        : aiProvider === "minimax"
+                        ? "MiniMax is an optional cloud override. The resident panel stays visible, but chat leaves the mesh."
+                        : "Gemini is an optional cloud override. The resident panel stays visible, but chat leaves the mesh."}
+                    </p>
                  </div>
 
+                 {aiProvider === "local" ? (
+                 <div className="space-y-4">
+                    <label className="text-[10px] font-bold text-nexus-muted uppercase tracking-widest block">
+                      Local bearer token <span className="normal-case tracking-normal text-nexus-muted/80">(optional)</span>
+                    </label>
+                    <div className="relative">
+                       <input 
+                         type="password"
+                         value={localApiKey}
+                         onChange={(e) => setLocalApiKey(e.target.value)}
+                         placeholder="Leave blank if the endpoint is open"
+                         className="w-full bg-slate-950 border border-nexus-border focus:border-nexus-accent rounded-lg py-3 px-4 text-sm text-white placeholder:text-nexus-muted/30 outline-none transition-all"
+                       />
+                       <Zap className={cn("absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4", 
+                         localApiKey.trim() ? "text-nexus-accent fill-nexus-accent" : "text-nexus-success")} 
+                       />
+                    </div>
+                    <p className="text-[10px] text-nexus-muted leading-relaxed">
+                      Sent as <code>Authorization: Bearer</code> only when set. Stored in local storage. Pick the resident in the command center.
+                    </p>
+                    <div className="space-y-2 pt-1">
+                      {RESIDENTS.map((member) => (
+                        <div key={member.id} className="flex items-center justify-between gap-3 text-[10px] font-mono">
+                          <span className="uppercase tracking-widest" style={{ color: member.accent }}>{member.name}</span>
+                          <span className="text-nexus-muted truncate">{member.baseUrl}</span>
+                        </div>
+                      ))}
+                    </div>
+                 </div>
+                 ) : (
                  <div className="space-y-4">
                     <label className="text-[10px] font-bold text-nexus-muted uppercase tracking-widest block flex justify-between">
                       <span>{aiProvider === "gemini" ? "Gemini" : "MiniMax"} API Key</span>
@@ -347,6 +444,7 @@ export default function App() {
                       {aiProvider === "minimax" ? " MiniMax M2.7 will be used for high-performance reasoning." : " Gemini will provide multi-modal intelligence."}
                     </p>
                  </div>
+                 )}
 
                  <div className="pt-6 border-t border-nexus-border flex items-center justify-between">
                     <div>
@@ -364,7 +462,7 @@ export default function App() {
                        Sovereignty Audit
                     </div>
                     <p className="text-[10px] text-nexus-muted leading-relaxed">
-                       Nexus operates on a <strong>Direct-to-API</strong> architecture. Keys are stored strictly in client-side <code>localStorage</code>. No telemetry, third-party analytics, or background tracking scripts are active.
+                       Nexus calls the selected resident directly from this browser. Keys stay in client-side <code>localStorage</code>. No telemetry, third-party analytics, or background tracking scripts are active. A Google key is not required while the provider is Local.
                     </p>
                     <button 
                       onClick={() => {
@@ -412,7 +510,32 @@ export default function App() {
         </main>
 
         {/* Right Sidebar: Metrics */}
-        <aside className="w-72 flex flex-col gap-4 p-6 shrink-0 border-l border-nexus-border bg-nexus-surface/30">
+        <aside className="w-80 flex flex-col gap-4 p-4 shrink-0 border-l border-nexus-border bg-nexus-surface/30 overflow-y-auto">
+          <section className="bg-nexus-surface border border-nexus-border rounded-xl overflow-hidden shrink-0" aria-label={`${resident.name} avatar`}>
+            <div className="flex items-center justify-between px-4 pt-4">
+              <h3 className="text-[10px] font-bold text-nexus-muted uppercase tracking-widest">Resident</h3>
+              <span className="text-[9px] font-mono uppercase tracking-widest" style={{ color: resident.accent }}>
+                {resident.avatar.format}
+              </span>
+            </div>
+            <div className="relative h-56">
+              <div
+                className="absolute inset-0"
+                style={{ background: `radial-gradient(circle at 50% 42%, ${resident.accent}33, transparent 68%)` }}
+              />
+              <div
+                className="pointer-events-none absolute bottom-5 left-1/2 h-8 w-36 -translate-x-1/2 rounded-[100%] blur-md"
+                style={{ backgroundColor: `${resident.accent}44` }}
+              />
+              <ResidentAvatar resident={resident} />
+            </div>
+            <div className="px-4 pb-4 text-center">
+              <div className="text-sm font-bold tracking-wide text-white">{resident.name}</div>
+              <div className="mt-1 text-[10px] uppercase tracking-[0.18em]" style={{ color: resident.accent }}>{resident.caption}</div>
+              <div className="mt-1 font-mono text-[10px] text-nexus-muted">{resident.baseUrl}</div>
+            </div>
+          </section>
+
           <div className="bg-nexus-surface border border-nexus-border rounded-xl p-5 space-y-6">
             <h3 className="text-[10px] font-bold text-nexus-muted uppercase tracking-widest">Token Telemetry</h3>
             <div className="space-y-4">
@@ -490,7 +613,11 @@ export default function App() {
         </div>
         <div className="flex gap-6">
           <span className="text-nexus-accent/60">SSL AES-256 ENCRYPTED</span>
-          <span className="hidden md:inline">CONNECTED TO OMEGA-CLUSTER</span>
+          <span className="hidden md:inline">
+            {aiProvider === "local"
+              ? `LINK ${resident.name.toUpperCase()} ${residentHostLabel(resident.baseUrl)}`
+              : `PROVIDER ${aiProvider.toUpperCase()}`}
+          </span>
         </div>
       </footer>
     </div>

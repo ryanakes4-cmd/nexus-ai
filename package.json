@@ -8,10 +8,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/services/localChat.test.ts src/services/residents.test.ts src/services/aiService.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
+    "@google/model-viewer": "^4.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "clsx": "^2.1.1",

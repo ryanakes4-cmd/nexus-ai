@@ -41,3 +41,12 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-nexus-accent);
 }
+
+model-viewer {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  --poster-color: transparent;
+  --progress-bar-color: #6366f1;
+  --progress-bar-height: 2px;
+}
